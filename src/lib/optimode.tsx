@@ -25,9 +25,9 @@ export interface State {
 export const CATEGORIES: Category[] = ["People", "Work", "Social", "Shopping", "News"];
 
 export const MODES: Record<Mode, { label: string; blurb: string }> = {
-  focus: { label: "Focus", blurb: "Only priority contacts reach you. Everything else waits quietly." },
-  balanced: { label: "Balanced", blurb: "Important items follow your rules; the rest arrive in planned check-ins." },
-  open: { label: "Open", blurb: "Every demo notification is allowed through as it arrives." },
+  focus: { label: "Focus", blurb: "Priority contacts come through now. Everything else waits for the next check-in; category rules are paused." },
+  balanced: { label: "Balanced", blurb: "Priority contacts come through now. Everyone else follows your category rules: Now, Scheduled or Muted." },
+  open: { label: "Open", blurb: "Every demo notification comes through now. Category rules are paused." },
 };
 
 const seedNotices: Notice[] = [
@@ -51,16 +51,74 @@ export const initialState = (): State => ({
   notices: seedNotices.map((n) => ({ ...n })),
 });
 
-/** How a notice is delivered under the current mode and rules. */
-export function deliveryFor(s: State, n: Notice): Delivery {
-  const isPriority = s.priority.includes(n.sender);
+/** Fixed demo check-in times used for "scheduled" delivery. */
+export const CHECK_INS = ["12:30", "17:30"] as const;
+
+/**
+ * Delivery policy (the single source of truth):
+ * - Open: everything is delivered now.
+ * - Focus: priority contacts now; everything else scheduled (category rules ignored).
+ * - Balanced: priority contacts now; everyone else follows their category rule.
+ * Status (handled/snoozed) is orthogonal: only "pending" items are delivered at all.
+ */
+export function deliveryFor(s: Pick<State, "mode" | "rules" | "priority">, n: Notice): Delivery {
   if (s.mode === "open") return "now";
-  if (s.mode === "focus") return isPriority ? "now" : "scheduled";
-  if (isPriority) return "now";
+  if (s.priority.includes(n.sender)) return "now";
+  if (s.mode === "focus") return "scheduled";
   return s.rules[n.category];
 }
 
-const KEY = "optimode-demo-v1";
+export function pendingByDelivery(s: State) {
+  const out: Record<Delivery, Notice[]> = { now: [], scheduled: [], muted: [] };
+  for (const n of s.notices) if (n.status === "pending") out[deliveryFor(s, n)].push(n);
+  return out;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const MODE_KEYS: Mode[] = ["focus", "balanced", "open"];
+const DELIVERIES: Delivery[] = ["now", "scheduled", "muted"];
+const STATUSES: Status[] = ["pending", "handled", "snoozed"];
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Parse untrusted persisted data; any invalid field falls back to its default. Never throws. */
+export function parseStored(raw: string | null): State {
+  const d = initialState();
+  if (!raw) return d;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return d;
+  }
+  if (!isObj(v)) return d;
+  const mode = MODE_KEYS.includes(v.mode as Mode) ? (v.mode as Mode) : d.mode;
+  const rules = { ...d.rules };
+  if (isObj(v.rules))
+    for (const c of CATEGORIES) {
+      const r = v.rules[c];
+      if (DELIVERIES.includes(r as Delivery)) rules[c] = r as Delivery;
+    }
+  const priority = Array.isArray(v.priority)
+    ? [...new Set(v.priority.filter((p): p is string => typeof p === "string" && p.trim() !== "").map((p) => p.trim()))]
+    : d.priority;
+  const q = isObj(v.quiet) ? v.quiet : {};
+  const quiet = {
+    enabled: typeof q.enabled === "boolean" ? q.enabled : d.quiet.enabled,
+    start: typeof q.start === "string" && TIME.test(q.start) ? q.start : d.quiet.start,
+    end: typeof q.end === "string" && TIME.test(q.end) ? q.end : d.quiet.end,
+  };
+  // Notice content always comes from the seed; only per-id status is restored.
+  const statuses = new Map<string, Status>();
+  if (Array.isArray(v.notices))
+    for (const n of v.notices)
+      if (isObj(n) && typeof n.id === "string" && STATUSES.includes(n.status as Status))
+        statuses.set(n.id, n.status as Status);
+  const notices = d.notices.map((n) => ({ ...n, status: statuses.get(n.id) ?? n.status }));
+  return { mode, rules, priority, quiet, notices };
+}
+
+export const STORAGE_KEY = "optimode-demo-v1";
+const KEY = STORAGE_KEY;
 
 interface Ctx {
   state: State;
@@ -80,14 +138,22 @@ export function OptiProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
+    let raw: string | null = null;
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) setState({ ...initialState(), ...JSON.parse(raw) });
-    } catch {}
+      raw = localStorage.getItem(KEY);
+    } catch {
+      // Storage unavailable (private mode, blocked); run in-memory.
+    }
+    setState(parseStored(raw));
     setLoaded(true);
   }, []);
   useEffect(() => {
-    if (loaded) localStorage.setItem(KEY, JSON.stringify(state));
+    if (!loaded) return;
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota/availability errors; the demo keeps working in memory.
+    }
   }, [state, loaded]);
 
   const ctx: Ctx = {
@@ -99,7 +165,14 @@ export function OptiProvider({ children }: { children: ReactNode }) {
     removePriority: (name) => setState((s) => ({ ...s, priority: s.priority.filter((p) => p !== name) })),
     setQuiet: (q) => setState((s) => ({ ...s, quiet: { ...s.quiet, ...q } })),
     setStatus: (id, st) => setState((s) => ({ ...s, notices: s.notices.map((n) => (n.id === id ? { ...n, status: st } : n)) })),
-    reset: () => setState(initialState()),
+    reset: () => {
+      try {
+        localStorage.removeItem(KEY);
+      } catch {
+        /* ignore */
+      }
+      setState(initialState());
+    },
   };
   return <OptiCtx.Provider value={ctx}>{children}</OptiCtx.Provider>;
 }

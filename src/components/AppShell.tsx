@@ -17,7 +17,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-20 border-b border-border bg-background/90 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3">
           <Link to="/" className="flex min-w-0 items-center gap-2">
-            <span className="h-3 w-3 shrink-0 rounded-full bg-accent ring-1 ring-foreground" aria-hidden />
+            <span className="h-3 w-3 shrink-0 rounded-full bg-accent ring-1 ring-foreground" aria-hidden="true" />
             <span className="font-display text-2xl">OptiMode</span>
           </Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
@@ -33,7 +33,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="hidden rounded-full border border-border px-3 py-1 text-xs sm:inline">
               {MODES[state.mode].label} mode
             </span>
-            <button onClick={() => { if (confirm("Reset all demo data?")) reset(); }}
+            <button type="button" onClick={() => { if (window.confirm("Reset all demo data to its original state?")) reset(); }}
               className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary"
               aria-label="Reset demo data">
               <RotateCcw className="h-3.5 w-3.5" /> Reset
@@ -67,11 +67,11 @@ export function ModeSwitcher() {
   const { state, setMode } = useOpti();
   return (
     <div>
-      <div role="radiogroup" aria-label="Attention mode" className="grid grid-cols-3 gap-1 rounded-full border border-border bg-card p-1">
+      <div role="group" aria-label="Attention mode" className="grid grid-cols-3 gap-1 rounded-full border border-border bg-card p-1">
         {(Object.keys(MODES) as (keyof typeof MODES)[]).map((m) => {
           const on = state.mode === m;
           return (
-            <button key={m} role="radio" aria-checked={on} onClick={() => setMode(m)}
+            <button key={m} type="button" aria-pressed={on} onClick={() => setMode(m)}
               className={`rounded-full py-2.5 text-sm transition-colors ${on ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"}`}>
               {MODES[m].label}
             </button>

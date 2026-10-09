@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { AppShell, ModeSwitcher } from "@/components/AppShell";
-import { useOpti, deliveryFor, MODES } from "@/lib/optimode";
+import { useOpti, pendingByDelivery, CHECK_INS, MODES } from "@/lib/optimode";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -18,11 +18,13 @@ export const Route = createFileRoute("/")({
 function Home() {
   const { state } = useOpti();
   const pending = state.notices.filter((n) => n.status === "pending");
-  const now = pending.filter((n) => deliveryFor(state, n) === "now").length;
-  const scheduled = pending.filter((n) => deliveryFor(state, n) === "scheduled").length;
-  const muted = pending.filter((n) => deliveryFor(state, n) === "muted").length;
+  const g = pendingByDelivery(state);
+  const now = g.now.length;
+  const scheduled = g.scheduled.length;
+  const muted = g.muted.length;
   const handled = state.notices.filter((n) => n.status === "handled").length;
-  const avoided = 23 + scheduled + muted;
+  // Synthetic: pending demo items that would not interrupt immediately under current rules.
+  const avoided = scheduled + muted;
 
   return (
     <AppShell>
@@ -30,13 +32,14 @@ function Home() {
         <div>
           <p className="eyebrow">Currently in {MODES[state.mode].label} mode</p>
           <h1 className="font-display mt-3 text-5xl leading-[0.95] sm:text-7xl">
-            Your attention.<br /><em className="relative">Your rules.<span className="absolute -bottom-1 left-0 -z-10 h-4 w-full bg-accent" aria-hidden /></em>
+            Your attention.<br /><em className="relative">Your rules.<span className="absolute -bottom-1 left-0 -z-10 h-4 w-full bg-accent" aria-hidden="true" /></em>
           </h1>
         </div>
         <ModeSwitcher />
       </section>
 
-      <section aria-label="Today's summary" className="mt-12 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <p className="mt-12 text-xs text-muted-foreground">Today, from synthetic demo notifications</p>
+      <section aria-label="Today's summary from demo data" className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Reaching you now" value={now} highlight />
         <Stat label="Waiting for check-in" value={scheduled} />
         <Stat label="Muted" value={muted} />
@@ -63,13 +66,13 @@ function Home() {
       <section className="surface mt-6 p-6 md:p-8" aria-labelledby="reflect">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="reflect" className="font-display text-3xl">Daily reflection</h2>
-          <span className="rounded-full border border-dashed border-border px-3 py-1 text-xs text-muted-foreground">Illustrative demo statistics — not real tracking</span>
+          <span className="rounded-full border border-dashed border-border px-3 py-1 text-xs text-muted-foreground">Illustrative synthetic demo data — no real tracking</span>
         </div>
         <dl className="mt-6 grid grid-cols-2 gap-6 md:grid-cols-4">
-          <Reflect k="Interruptions avoided" v={avoided} />
-          <Reflect k="Scheduled check-ins" v={state.mode === "open" ? 0 : 3} />
-          <Reflect k="Longest focus block" v="1h 48m" />
-          <Reflect k="Quiet hours" v={state.quiet.enabled ? `${state.quiet.start}–${state.quiet.end}` : "Off"} />
+          <Reflect k="Interruptions deferred (demo)" v={avoided} />
+          <Reflect k="Planned check-ins (demo)" v={state.mode === "open" ? 0 : CHECK_INS.length} />
+          <Reflect k="Longest focus block (sample)" v="1h 48m" />
+          <Reflect k="Quiet hours (preference)" v={state.quiet.enabled ? `${state.quiet.start}–${state.quiet.end}` : "Off"} />
         </dl>
       </section>
     </AppShell>

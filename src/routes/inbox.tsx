@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Check, Clock, BellOff, Undo2 } from "lucide-react";
 import { AppShell, ModeSwitcher } from "@/components/AppShell";
-import { useOpti, deliveryFor, type Notice, type Delivery } from "@/lib/optimode";
+import type { ReactNode } from "react";
+import { useOpti, pendingByDelivery, CHECK_INS, MODES, type Notice, type Delivery } from "@/lib/optimode";
 
 export const Route = createFileRoute("/inbox")({
   head: () => ({
@@ -17,13 +18,14 @@ export const Route = createFileRoute("/inbox")({
 
 const GROUPS: { key: Delivery; title: string; note: string }[] = [
   { key: "now", title: "Now", note: "Allowed through immediately" },
-  { key: "scheduled", title: "Next check-in · 12:30 & 17:30", note: "Batched for planned check-ins" },
-  { key: "muted", title: "Muted", note: "Held silently — review when you choose" },
+  { key: "scheduled", title: `Scheduled · check-ins at ${CHECK_INS.join(" & ")}`, note: "Batched for planned check-ins" },
+  { key: "muted", title: "Muted", note: "Held silently by your category rule" },
 ];
 
 function InboxPage() {
   const { state, setStatus, setRule } = useOpti();
   const pending = state.notices.filter((n) => n.status === "pending");
+  const groups = pendingByDelivery(state);
   const snoozed = state.notices.filter((n) => n.status === "snoozed");
   const handled = state.notices.filter((n) => n.status === "handled");
 
@@ -37,6 +39,11 @@ function InboxPage() {
         <ModeSwitcher />
       </div>
 
+      <p className="mt-4 text-xs text-muted-foreground">
+        Synthetic demo notifications only — OptiMode does not read or intercept notifications from your device or other apps.
+        {state.mode !== "balanced" && ` Muting a category is available in Balanced mode; ${MODES[state.mode].label} mode pauses category rules.`}
+      </p>
+
       {pending.length === 0 && (
         <div className="surface mt-10 p-10 text-center">
           <p className="font-display text-3xl">All clear.</p>
@@ -45,7 +52,7 @@ function InboxPage() {
       )}
 
       {GROUPS.map((g) => {
-        const items = pending.filter((n) => deliveryFor(state, n) === g.key);
+        const items = groups[g.key];
         if (!items.length) return null;
         return (
           <section key={g.key} className="mt-10" aria-label={g.title}>
@@ -58,7 +65,7 @@ function InboxPage() {
                 <Item key={n.id} n={n}>
                   <Action label="Handled" icon={Check} onClick={() => setStatus(n.id, "handled")} />
                   <Action label="Snooze" icon={Clock} onClick={() => setStatus(n.id, "snoozed")} />
-                  {state.rules[n.category] !== "muted" && (
+                  {state.mode === "balanced" && !state.priority.includes(n.sender) && state.rules[n.category] !== "muted" && (
                     <Action label={`Mute ${n.category}`} icon={BellOff} onClick={() => setRule(n.category, "muted")} />
                   )}
                 </Item>
@@ -86,13 +93,14 @@ function InboxPage() {
   );
 }
 
-function Item({ n, children }: { n: Notice; children: React.ReactNode }) {
+function Item({ n, children }: { n: Notice; children: ReactNode }) {
   return (
     <li className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="rounded-full border border-border px-2 py-0.5">{n.category}</span>
           <time>{n.time}</time>
+          <span className="sr-only">from</span>
         </div>
         <p className="mt-1 font-medium">{n.sender}</p>
         <p className="text-sm text-muted-foreground">{n.message}</p>
@@ -104,7 +112,7 @@ function Item({ n, children }: { n: Notice; children: React.ReactNode }) {
 
 function Action({ label, icon: Icon, onClick }: { label: string; icon: typeof Check; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs hover:border-foreground hover:bg-accent">
+    <button type="button" onClick={onClick} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs hover:border-foreground hover:bg-accent">
       <Icon className="h-3.5 w-3.5" aria-hidden /> {label}
     </button>
   );
